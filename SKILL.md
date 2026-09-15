@@ -1,9 +1,9 @@
----
+﻿---
 name: official-document-formatter
 description: "Converts Word documents to official Chinese government document format (GB/T 9704-2012). Automatically installs required fonts, sets page layout, fonts, and paragraph styles. Invoke when user uses command '/转换为公文格式' or mentions '转换为公文格式'/'公文格式化'/'转公文格式', or needs to format documents for official government use, or asks about 公文格式/official document format."
 ---
 
-# Official Document Formatter (公文格式化工具)
+# 公文格式助手（Official Document Formatter）
 
 ## 概述
 

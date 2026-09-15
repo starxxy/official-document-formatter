@@ -1,6 +1,6 @@
-<div align="center">
+﻿<div align="center">
 
-# Official Document Formatter (公文格式化工具)
+# 公文格式助手（Official Document Formatter）
 
 **需求优化：一键将任意 Word 文章转换为符合国家标准《党政机关公文格式》（GB/T 9704-2012）的规范公文，自动完成页面版式、公文字体、段落样式与标题层级的整套格式化。**
 

@@ -47,11 +47,47 @@ class DocProcessor:
         section.footer_distance = Mm(page_config['footer_distance_mm'])
     
     def set_run_font(self, run, font_name: str, font_size: int, bold: bool = False):
+        """设置单个 run 的字体（含 eastAsia 属性）。
+
+        注意：必须保证 run 已包含文字（存在 w:rPr 元素）后再调用本方法。
+        空段落（无 run）调用无效，先 p.text = text 再设置字体。
+        """
         run.font.size = Pt(font_size)
         run.font.bold = bold
         run.font.name = font_name
-        
-        run._element.rPr.rFonts.set(qn('w:eastAsia'), font_name)
+
+        # 防御：rPr / rFonts 可能不存在（如空 run），需先创建
+        rPr = run._element.rPr
+        if rPr is None:
+            rPr = run._element.makeelement(qn('w:rPr'), {})
+            run._element.insert(0, rPr)
+        rFonts = rPr.rFonts
+        if rFonts is None:
+            rFonts = rPr.makeelement(qn('w:rFonts'), {})
+            rPr.insert(0, rFonts)
+        rFonts.set(qn('w:eastAsia'), font_name)
+
+    def add_formatted_paragraph(self, doc: Document, text: str,
+                                paragraph_type: str = 'body') -> Paragraph:
+        """【推荐】安全的段落创建与格式化方法。
+
+        关键经验（v1.1.0 沉淀）：
+        python-docx 中 `paragraph.text = text` 会清空段落中已有 run 并新建 run。
+        如果先对空段落设置字体（遍历 runs 不生效，因为还没有 run），
+        或先设置字体再通过 p.text 赋值，字体设置会全部丢失，
+        最终文档以默认字体（宋体/Calibri）显示，不符合公文要求。
+
+        正确顺序：
+          1. 先写入文字 p.text = text（生成 run）
+          2. 再遍历 p.runs 设置 run 字体（w:eastAsia 属性）
+          3. 最后设置段落级格式（缩进/行距/对齐）
+        """
+        p = doc.add_paragraph()
+        # Step 1: 先写入文字（生成 run）
+        p.text = text
+        # Step 2: 再设置 run 字体
+        self.format_paragraph(p, paragraph_type)
+        return p
     
     def set_paragraph_format(self, paragraph: Paragraph, format_config: Dict):
         pf = paragraph.paragraph_format

@@ -282,7 +282,14 @@ description: "Converts Word documents to official Chinese government document fo
 
 - ⚠️ 特殊格式的标题可能需要手动调整
 
-### 4. 系统要求
+### 4. 段落与字体设置（重要，v1.1.0 沉淀）
+
+- ⚠️ **禁止先设置字体、后通过 `p.text = text` 赋值文字**。python-docx 中 `paragraph.text = text` 会清空并重建 run，此前设置的字体全部丢失，文档将以默认字体（宋体/Calibri）显示，不符合公文要求
+- ⚠️ **空段落没有 run**，对空段落遍历 `p.runs` 设置字体不会生效（循环体不执行）
+- ✅ 正确顺序：先 `p.text = text` 写入文字（生成 run），再遍历 `p.runs` 设置字体（含 `w:eastAsia` 属性），最后设置段落级格式（缩进/行距/对齐）
+- ✅ 创建新段落推荐使用 `DocProcessor.add_formatted_paragraph(doc, text, paragraph_type)`，内部已按正确顺序处理
+
+### 5. 系统要求
 
 - ✅ 操作系统：Windows 7及以上
 
@@ -334,6 +341,15 @@ formatter.validate_document('document.docx')
 ```
 
 会检查页面格式、字体字号、标题层级等
+
+### Q6: 格式化后字体没有变化，显示为默认字体（宋体/Calibri）？
+
+**A:** 这是 python-docx 的典型坑（v1.1.0 已修复并沉淀）：
+
+1. 原因：`paragraph.text = text` 会清空已有 run 并新建 run，先设置字体再赋值文字会导致字体设置全部丢失
+2. 规避：先写入文字，再遍历 `paragraph.runs` 设置字体（含 `w:eastAsia` 属性）
+3. 推荐：创建新段落时统一使用 `DocProcessor.add_formatted_paragraph(doc, text, paragraph_type)` 方法
+4. 验证：用 `formatter.validate_document()` 检查，或查看 XML 中 `w:rFonts/@w:eastAsia` 是否正确写入
 
 ## 示例
 
@@ -453,9 +469,11 @@ pip install fonttools  # 用于精确读取字体族名检测
 
 ## 版本信息
 
-- **版本：** 1.0.0
+- **版本：** 1.1.0
 
-- **更新日期：** 2024-09-04
+- **更新日期：** 2026-09-15
+
+- **更新内容：** 修复 python-docx 段落字体设置丢失问题（`p.text = text` 覆盖 run）；新增 `DocProcessor.add_formatted_paragraph()` 安全创建段落方法；`set_run_font()` 增加 rPr/rFonts 缺失时的防御创建；FAQ 新增 Q6 说明
 
 - **兼容性：** Windows 7+, Python 3.6+
 

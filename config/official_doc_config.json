@@ -130,6 +130,24 @@
       "description": "四级标题：（1）（2）（3）"
     }
   },
+  "font_repo": {
+    "enabled": true,
+    "branch": "main",
+    "fonts_path": "fonts",
+    "order": ["gitee", "github"],
+    "repos": {
+      "gitee": {
+        "owner": "stary19",
+        "name": "official-document-formatter",
+        "base_url": "https://gitee.com/{owner}/{repo}/raw/{branch}/{path}"
+      },
+      "github": {
+        "owner": "starxxy",
+        "name": "official-document-formatter",
+        "base_url": "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}"
+      }
+    }
+  },
   "required_fonts": {
     "方正小标宋简体": {
       "name": "方正小标宋简体",

@@ -6,6 +6,13 @@ import ctypes
 import platform
 from typing import Dict, List, Set, Tuple, Optional
 
+try:
+    import urllib.request
+    import urllib.parse
+    HAS_URLLIB = True
+except ImportError:
+    HAS_URLLIB = False
+
 # 注：本模块优先使用 fontTools 读取字体「真实字体族名」做精确检测，
 # 避免依赖系统字体文件名（文件名与字体族名往往不一致）。
 try:
@@ -130,6 +137,87 @@ class FontManager:
     def _get_target_filename(self, font_name: str) -> str:
         info = self._required_fonts().get(font_name)
         return info.get("target_filename") or info.get("bundled_filename") or info.get("filename") or (font_name + ".ttf")
+
+    # ------------------------------------------------------------------
+    # 项目仓库字体下载（v1.2.0 新增）
+    # 本地内置字体缺失时，从项目仓库拉取字体文件：
+    #   优先 Gitee（国内访问快），GitHub 兜底（仓库地址在 config/font_repo 配置）
+    # ------------------------------------------------------------------
+    def _download_font_from_repo(self, font_name: str) -> Optional[str]:
+        """从项目仓库下载字体到本地 fonts 目录。
+
+        下载顺序由 config["font_repo"]["order"] 控制，默认 ["gitee", "github"]，
+        即 Gitee 优先、GitHub 兜底。下载成功后文件保存在 skill 自带 fonts 目录，
+        后续可直接复用，无需重复下载。
+        """
+        if not HAS_URLLIB:
+            print("  [警告] 缺少 urllib，无法从项目仓库下载字体")
+            return None
+
+        info = self._required_fonts().get(font_name)
+        if not info:
+            return None
+        fn = info.get("bundled_filename") or info.get("filename")
+        if not fn:
+            return None
+
+        repo_cfg = self.config.get("font_repo", {})
+        if not repo_cfg.get("enabled", True):
+            return None
+
+        order = repo_cfg.get("order", ["gitee", "github"])
+        repos = repo_cfg.get("repos", {})
+        branch = repo_cfg.get("branch", "main")
+        fonts_path = repo_cfg.get("fonts_path", "fonts")
+
+        # URL 编码文件名（中文文件名需要编码，如 方正小标宋简体.ttf）
+        quoted = urllib.parse.quote(fn)
+
+        errors = []
+        for key in order:
+            repo = repos.get(key)
+            if not repo:
+                continue
+            try:
+                url = repo["base_url"].format(
+                    owner=urllib.parse.quote(repo.get("owner", "")),
+                    repo=urllib.parse.quote(repo.get("name", "")),
+                    branch=urllib.parse.quote(branch),
+                    path=f"{urllib.parse.quote(fonts_path)}/{quoted}",
+                )
+            except KeyError:
+                continue
+
+            try:
+                print(f"    尝试从 {key} 下载: {url}")
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    data = resp.read()
+                if not data:
+                    errors.append(f"{key}: 响应为空")
+                    continue
+
+                # 下载成功，保存到本地 fonts 目录
+                dest = os.path.join(self.fonts_dir, fn)
+                os.makedirs(self.fonts_dir, exist_ok=True)
+                with open(dest, "wb") as f:
+                    f.write(data)
+                # 校验是否为有效字体文件（以 TTF magic bytes 开头）
+                if data[:4] not in (b"\x00\x01\x00\x00", b"ttcf", b"OTTO"):
+                    print(f"  [警告] {key} 返回内容不是有效字体文件，删除: {dest}")
+                    try:
+                        os.remove(dest)
+                    except OSError:
+                        pass
+                    errors.append(f"{key}: 内容不是有效字体")
+                    continue
+                print(f"    ✓ 已从 {key} 下载字体: {dest} ({len(data)} bytes)")
+                return dest
+            except Exception as e:
+                errors.append(f"{key}: {e}")
+
+        print(f"  [警告] 项目仓库下载失败（{'；'.join(errors)}），可参考手动安装指南")
+        return None
 
     # ------------------------------------------------------------------
     # 检测
@@ -337,8 +425,13 @@ class FontManager:
 
             bundled_path = self._get_bundled_font_path(font_name)
             if not bundled_path:
+                # v1.2.0：内置字体缺失时，自动从项目仓库下载（Gitee 优先，GitHub 兜底）
+                print(f"  内置字体文件缺失，尝试从项目仓库下载（{font_name}）...")
+                bundled_path = self._download_font_from_repo(font_name)
+
+            if not bundled_path:
                 item['action_taken'] = 'miss_bundled'
-                item['message'] = f"缺少内置字体文件: {font_name}，请手动下载"
+                item['message'] = f"缺少内置字体文件: {font_name}，请手动下载或检查网络"
                 result[font_name] = item
                 continue
 

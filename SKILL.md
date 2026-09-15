@@ -17,6 +17,8 @@ description: "Converts Word documents to official Chinese government document fo
 
 - ✅ 从可信来源（高校官网）自动下载字体文件
 
+- ✅ 内置字体缺失时，自动从项目仓库下载（Gitee 优先、GitHub 兜底，v1.2.0 新增）
+
 - ✅ 自动安装字体到Windows系统
 
 - ✅ 提供手动安装指导和下载链接
@@ -441,7 +443,7 @@ pip install fonttools  # 用于精确读取字体族名检测
 
 > `pywin32` 已不再是必需依赖；字体广播通知改用 `ctypes`（标准库）。
 
-### 公文字体（已内置）
+### 公文字体（已内置 + 仓库下载兜底）
 
 公文字体文件已打包在 `fonts/` 目录，检测到缺失时会直接使用内置文件安装，无需联网下载：
 
@@ -451,9 +453,16 @@ pip install fonttools  # 用于精确读取字体族名检测
 
 - `楷体_GB2312.ttf`（二级标题）
 
+- `Times New Roman.ttf`（数字/英文）
+
 > 黑体（一级标题）为 Windows 系统自带，无需安装。
 
-### 缺失字体的备用下载源（仅当内置文件丢失时参考）
+**仓库下载兜底（v1.2.0）：** 若内置字体文件缺失（如 skill 以精简方式分发），
+`FontManager.ensure_fonts_available()` 会自动从项目仓库 `fonts/` 目录下载，
+下载顺序由 `config/official_doc_config.json` 中 `font_repo.order` 控制，
+默认 **Gitee 优先（国内访问快）、GitHub 兜底**。仓库地址在 `font_repo.repos` 中配置，可按需修改。
+
+### 缺失字体的备用下载源（仅当内置文件与仓库均不可用时参考）
 
 - 河南工业大学：<https://www.haut.edu.cn/info/1128/28360.htm>
 
@@ -469,11 +478,11 @@ pip install fonttools  # 用于精确读取字体族名检测
 
 ## 版本信息
 
-- **版本：** 1.1.0
+- **版本：** 1.2.0
 
 - **更新日期：** 2026-09-15
 
-- **更新内容：** 修复 python-docx 段落字体设置丢失问题（`p.text = text` 覆盖 run）；新增 `DocProcessor.add_formatted_paragraph()` 安全创建段落方法；`set_run_font()` 增加 rPr/rFonts 缺失时的防御创建；FAQ 新增 Q6 说明
+- **更新内容：** 新增字体仓库下载兜底功能——内置字体缺失时自动从项目仓库 `fonts/` 下载（Gitee 优先、GitHub 兜底，地址在 `config/font_repo` 配置，Gitee 仓库为 `stary19/official-document-formatter`）；修复 python-docx 段落字体设置丢失问题（v1.1.0）
 
 - **兼容性：** Windows 7+, Python 3.6+
 

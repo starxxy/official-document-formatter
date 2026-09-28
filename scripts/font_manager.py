@@ -48,6 +48,8 @@ class FontManager:
         self.system_font_dirs = self._get_system_font_dirs()
         # 缓存系统已安装的字体族名集合（小写），避免重复枚举
         self._installed_families_cache: Optional[Set[str]] = None
+        # 缓存内置 fonts 目录清单（路径,{"内部族名"}），避免重复读取字体文件
+        self._bundled_inventory_cache: Optional[List[Tuple[str, Set[str]]]] = None
 
     # ------------------------------------------------------------------
     # 系统字体目录
@@ -124,6 +126,103 @@ class FontManager:
         fonts = self.config.get("required_fonts") or self.config.get("fonts_download") or {}
         return fonts
 
+    # ------------------------------------------------------------------
+    # 文件名编码容错（v1.2.1 新增）
+    # zip 内文件名以 GBK 存储且未打 UTF-8 标记时，解压端（Python zipfile /
+    # macOS / 非中文系统）会把中文文件名还原成乱码，导致按中文文件名精确
+    # 查找内置字体失败。以下辅助逻辑不依赖文件名的显示文字：
+    #   1) 首选 fontTools 读字体文件内部 family name 匹配（文件名如何乱码
+    #      都不影响文件内容）；
+    #   2) 无 fontTools 时降级为常见编码错读（mojibake）还原比对；
+    #   3) 仍失败则按配置声明的字节大小编译期兜底匹配。
+    # ------------------------------------------------------------------
+    _MOJIBAKE_CHAINS = [
+        ("utf-8", "gbk"),
+        ("utf-8", "cp437"),
+        ("gbk", "utf-8"),
+        ("cp437", "utf-8"),
+        ("gbk", "cp437"),
+        ("cp437", "gbk"),
+    ]
+
+    @staticmethod
+    def _repair_mojibake(name: str) -> Set[str]:
+        """尝试还原被错误编解码破坏的中文文件名，返回包括原名在内的候选集合。"""
+        candidates = {name}
+        for src, dst in FontManager._MOJIBAKE_CHAINS:
+            try:
+                fixed = name.encode(src).decode(dst)
+            except (UnicodeEncodeError, UnicodeDecodeError, LookupError):
+                continue
+            if fixed and fixed != name:
+                candidates.add(fixed)
+        return candidates
+
+    def _bundled_font_inventory(self) -> List[Tuple[str, Set[str]]]:
+        """列出 fonts 目录全部字体文件及其内部 family name（小写），结果缓存。"""
+        if getattr(self, "_bundled_inventory_cache", None) is not None:
+            return self._bundled_inventory_cache
+
+        inventory: List[Tuple[str, Set[str]]] = []
+        try:
+            entries = os.listdir(self.fonts_dir)
+        except OSError:
+            entries = []
+        for name in entries:
+            if not name.lower().endswith((".ttf", ".ttc", ".otf")):
+                continue
+            path = os.path.join(self.fonts_dir, name)
+            inventory.append((path, self._read_font_families(path)))
+
+        self._bundled_inventory_cache = inventory
+        return inventory
+
+    def _candidate_families(self, font_name: str) -> Set[str]:
+        info = self._required_fonts().get(font_name, {})
+        fams = info.get("family_names") or [font_name]
+        return {f.strip().lower() for f in fams if f and f.strip()}
+
+    def _match_bundled_filename(self, font_name: str) -> Optional[str]:
+        """在文件名可能乱码的情况下，找到该公文字体对应的内置字体文件名。
+
+        匹配顺序：
+          1) fontTools 读取每个字体文件内部 family name 与配置比对（与文件名无关）；
+          2) 无 fontTools 时，把磁盘文件名做 mojibake 还原后与期望文件名比对；
+          3) 兜底：按配置 bundled_size_bytes 与文件大小比对。
+        未命中返回 None。
+        """
+        info = self._required_fonts().get(font_name) or {}
+        want_fn = (info.get("bundled_filename") or info.get("filename")
+                   or info.get("target_filename") or "").lower()
+
+        if HAS_FONTTOOLS:
+            want_families = self._candidate_families(font_name)
+            if want_families:
+                for path, fams in self._bundled_font_inventory():
+                    if fams & want_families:
+                        return os.path.basename(path)
+
+        if want_fn:
+            for name in os.listdir(self.fonts_dir):
+                if not name.lower().endswith((".ttf", ".ttc", ".otf")):
+                    continue
+                for repaired in self._repair_mojibake(name):
+                    if repaired.lower() == want_fn:
+                        return name
+
+        want_size = int(info.get("bundled_size_bytes") or 0)
+        if want_size > 0:
+            for name in os.listdir(self.fonts_dir):
+                if not name.lower().endswith((".ttf", ".ttc", ".otf")):
+                    continue
+                try:
+                    if os.path.getsize(os.path.join(self.fonts_dir, name)) == want_size:
+                        return name
+                except OSError:
+                    continue
+
+        return None
+
     def _get_bundled_font_path(self, font_name: str) -> Optional[str]:
         info = self._required_fonts().get(font_name)
         if not info:
@@ -132,7 +231,14 @@ class FontManager:
         if not fn:
             return None
         path = os.path.join(self.fonts_dir, fn)
-        return path if os.path.exists(path) else None
+        if os.path.exists(path):
+            return path
+        recovered = self._match_bundled_filename(font_name)
+        if recovered:
+            recovered_path = os.path.join(self.fonts_dir, recovered)
+            print(f"  [提示] 内置字体文件名乱码，已按字体内容匹配: {recovered}")
+            return recovered_path
+        return None
 
     def _get_target_filename(self, font_name: str) -> str:
         info = self._required_fonts().get(font_name)
@@ -197,8 +303,10 @@ class FontManager:
                     errors.append(f"{key}: 响应为空")
                     continue
 
-                # 下载成功，保存到本地 fonts 目录
-                dest = os.path.join(self.fonts_dir, fn)
+                # 下载成功，保存到本地 fonts 目录；
+                # 若目录里存在同一字体的乱码名文件，覆写它以保持文件名正常
+                recovered = self._match_bundled_filename(font_name)
+                dest = os.path.join(self.fonts_dir, recovered or fn)
                 os.makedirs(self.fonts_dir, exist_ok=True)
                 with open(dest, "wb") as f:
                     f.write(data)
@@ -445,6 +553,7 @@ class FontManager:
             if ok:
                 # 安装后强制刷新缓存，保证后续检测准确
                 self._installed_families_cache = None
+                self._bundled_inventory_cache = None
             result[font_name] = item
 
         return result

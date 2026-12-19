@@ -176,3 +176,7 @@ official-document-formatter/
 ### 6. License
 
 This project is released under the **Apache-2.0** License, free to use, modify, and distribute. The bundled Founder fonts are copyrighted by Founder Type; please purchase a license for commercial use.
+
+---
+
+> 更多原创软件与教程：[9号造物（maker9.cn）](https://maker9.cn/) · [留言联系](https://maker9.cn/contact)
